@@ -1,0 +1,6 @@
+{
+  "name": "Apex Horizon",
+  "description": "High-fidelity 3D GT circuit racing game with physically based lighting, dynamic weather presets, and responsive arcade-sim driving physics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
