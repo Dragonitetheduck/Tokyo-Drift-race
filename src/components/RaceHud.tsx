@@ -1,10 +1,13 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
+  Copy,
   Pause,
   Play,
   RotateCcw,
   Upload,
+  Users,
   Volume2,
   VolumeX,
   Zap,
@@ -12,11 +15,16 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  LogOut,
+  Crown,
 } from 'lucide-react';
 import {
   CAR_PAINTS,
   CarPaintOption,
+  ConnectionStatus,
+  GameMode,
   HudSnapshot,
+  MultiplayerRoomState,
   TimeOfDay,
   TouchInputState,
 } from '../game/types';
@@ -26,6 +34,12 @@ interface RaceHudProps {
   selectedPaint: CarPaintOption;
   timeOfDay: TimeOfDay;
   muted: boolean;
+  gameMode: GameMode;
+  driverName: string;
+  connectionStatus: ConnectionStatus;
+  roomState: MultiplayerRoomState | null;
+  selfId: string | null;
+  mpError: string | null;
   onSelectPaint: (paint: CarPaintOption) => void;
   onSelectTimeOfDay: (tod: TimeOfDay) => void;
   onImportCarGlb: (file: File) => void;
@@ -36,6 +50,14 @@ interface RaceHudProps {
   onCycleCamera: () => void;
   onToggleMute: () => void;
   onTouchInput: (partial: Partial<TouchInputState>) => void;
+  onSwitchMode: (mode: GameMode) => void;
+  onDriverNameChange: (name: string) => void;
+  onQuickMatch: () => void;
+  onCreateRoom: (isPublic: boolean) => void;
+  onJoinRoom: (code: string) => void;
+  onLeaveRoom: () => void;
+  onToggleReady: () => void;
+  onToggleFillAi: () => void;
 }
 
 function formatMs(ms: number | null): string {
@@ -59,6 +81,12 @@ export const RaceHud: React.FC<RaceHudProps> = ({
   selectedPaint,
   timeOfDay,
   muted,
+  gameMode,
+  driverName,
+  connectionStatus,
+  roomState,
+  selfId,
+  mpError,
   onSelectPaint,
   onSelectTimeOfDay,
   onImportCarGlb,
@@ -69,8 +97,22 @@ export const RaceHud: React.FC<RaceHudProps> = ({
   onCycleCamera,
   onToggleMute,
   onTouchInput,
+  onSwitchMode,
+  onDriverNameChange,
+  onQuickMatch,
+  onCreateRoom,
+  onJoinRoom,
+  onLeaveRoom,
+  onToggleReady,
+  onToggleFillAi,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [joinCode, setJoinCode] = useState('');
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  const isInRoom = Boolean(roomState);
+  const isHost = Boolean(roomState && selfId && roomState.hostId === selfId);
+  const meInRoom = roomState?.players.find((p) => p.id === selfId) ?? null;
 
   const minimapPath = useMemo(() => {
     if (hud.trackPathSvg.length === 0) return '';
@@ -97,6 +139,18 @@ export const RaceHud: React.FC<RaceHudProps> = ({
     });
   }, [hud.racers, hud.trackPathSvg]);
 
+  const handleCopyInvite = async () => {
+    if (!roomState) return;
+    const url = `${window.location.origin}${window.location.pathname}?room=${roomState.code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted frames
+    }
+  };
+
   if (hud.webglUnavailable) {
     return (
       <div className="fixed inset-0 z-20 flex items-center justify-center bg-[#080a0f] p-6">
@@ -118,16 +172,42 @@ export const RaceHud: React.FC<RaceHudProps> = ({
       {/* TOP BAR */}
       <div className="flex items-start justify-between gap-4">
         {hud.phase === 'menu' ? (
-          <div className="pointer-events-auto rounded-xl border border-white/10 bg-[#0a0d14]/84 px-5 py-3.5">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white">
-              Tokyo Drift
-            </h1>
-            <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-300">
-              <span>3 Laps</span>
-              <span aria-hidden="true">·</span>
-              <span>4 Racers</span>
-              <span aria-hidden="true">·</span>
-              <span>Tokyo Alley Night Circuit</span>
+          <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-[#0a0d14]/86 px-4 py-3">
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+                Tokyo Drift
+              </h1>
+              <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-300">
+                <span>3 Laps</span>
+                <span aria-hidden="true">·</span>
+                <span>4 Racers</span>
+                <span aria-hidden="true">·</span>
+                <span>Tokyo Alley Night Circuit</span>
+              </div>
+            </div>
+
+            <div className="h-8 w-px bg-white/10 hidden sm:block" />
+
+            <div className="flex items-center gap-1 rounded-lg bg-white/5 p-1">
+              <button
+                type="button"
+                onClick={() => onSwitchMode('solo')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  gameMode === 'solo' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Solo Race
+              </button>
+              <button
+                type="button"
+                onClick={() => onSwitchMode('multiplayer')}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  gameMode === 'multiplayer' ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                Multiplayer
+              </button>
             </div>
           </div>
         ) : (
@@ -174,6 +254,17 @@ export const RaceHud: React.FC<RaceHudProps> = ({
                     {formatMs(hud.bestLapMs)}
                   </div>
                 </div>
+                {roomState && (
+                  <>
+                    <div className="h-7 w-px bg-white/10" />
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-400">Room</div>
+                      <div className="font-mono-num text-sm font-bold text-amber-400">
+                        {roomState.code}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -217,7 +308,11 @@ export const RaceHud: React.FC<RaceHudProps> = ({
             {hud.phase !== 'menu' && (
               <button
                 type="button"
-                onClick={onCycleCamera}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onCycleCamera();
+                }}
                 title="Switch Camera (C)"
                 className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -227,7 +322,11 @@ export const RaceHud: React.FC<RaceHudProps> = ({
             )}
             <button
               type="button"
-              onClick={onToggleMute}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
               title={muted ? 'Unmute Audio' : 'Mute Audio'}
               className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
             >
@@ -236,7 +335,11 @@ export const RaceHud: React.FC<RaceHudProps> = ({
             {(hud.phase === 'racing' || hud.phase === 'paused') && (
               <button
                 type="button"
-                onClick={onTogglePause}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onTogglePause();
+                }}
                 title={hud.phase === 'paused' ? 'Resume (Esc)' : 'Pause (Esc)'}
                 className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
               >
@@ -249,6 +352,210 @@ export const RaceHud: React.FC<RaceHudProps> = ({
 
       {/* CENTER OVERLAYS */}
       <div className="flex flex-1 items-center justify-center">
+        {hud.phase === 'menu' && gameMode === 'multiplayer' && (
+          <div className="pointer-events-auto w-full max-w-md rounded-2xl border border-white/15 bg-[#0a0d14]/92 p-5 shadow-2xl">
+            {!isInRoom ? (
+              <div>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-xl font-bold text-white">Multiplayer Lobby</h2>
+                  <span className="text-xs text-cyan-400 font-medium">Up to 4 Players</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-400">
+                  Race live against friends or match with online drivers through the Tokyo alleys.
+                </p>
+
+                <div className="mt-4">
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1.5">
+                    Driver Handle
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={16}
+                    value={driverName}
+                    onChange={(e) => onDriverNameChange(e.target.value)}
+                    placeholder="Night Runner"
+                    className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-cyan-400"
+                  />
+                </div>
+
+                {mpError && (
+                  <div className="mt-3 rounded-lg border border-red-500/40 bg-red-950/60 px-3 py-2 text-xs text-red-200">
+                    {mpError}
+                  </div>
+                )}
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={connectionStatus === 'connecting'}
+                    onClick={onQuickMatch}
+                    className="flex h-10 items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Quick Race
+                  </button>
+                  <button
+                    type="button"
+                    disabled={connectionStatus === 'connecting'}
+                    onClick={() => onCreateRoom(false)}
+                    className="flex h-10 items-center justify-center gap-2 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-4 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-500/25 disabled:opacity-60 cursor-pointer"
+                  >
+                    Create Private Room
+                  </button>
+                </div>
+
+                <form
+                  className="mt-3 flex items-center gap-2 border-t border-white/10 pt-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (joinCode.trim().length >= 4) {
+                      onJoinRoom(joinCode.trim().toUpperCase());
+                    }
+                  }}
+                >
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    placeholder="ROOM CODE"
+                    className="font-mono-num flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold tracking-wider text-white placeholder-slate-500 outline-none focus:border-cyan-400 uppercase"
+                  />
+                  <button
+                    type="submit"
+                    disabled={joinCode.trim().length < 4 || connectionStatus === 'connecting'}
+                    className="h-9 rounded-lg border border-white/15 bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                  >
+                    Join Room
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-400">Room Code</div>
+                    <div className="font-mono-num text-xl font-bold tracking-widest text-amber-400">
+                      {roomState?.code}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyInvite}
+                      className="flex h-9 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-medium text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
+                    >
+                      {copiedInvite ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 text-cyan-400" />
+                          <span>Invite Link</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onLeaveRoom}
+                      title="Leave Room"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-white/5 text-slate-300 transition-colors hover:bg-red-500/20 hover:text-red-300 cursor-pointer"
+                    >
+                      <LogOut className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-1.5">
+                  {[0, 1, 2, 3].map((slot) => {
+                    const p = roomState?.players.find((pl) => pl.slotIndex === slot);
+                    if (!p) {
+                      return (
+                        <div
+                          key={slot}
+                          className="flex items-center justify-between rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-3 py-2 text-xs text-slate-500"
+                        >
+                          <span>Grid Slot {slot + 1}</span>
+                          <span>{roomState?.fillWithAi ? 'AI Rival' : 'Open Slot'}</span>
+                        </div>
+                      );
+                    }
+                    const paintHex = CAR_PAINTS.find((c) => c.id === p.paintId)?.hex ?? '#F59E0B';
+                    const isSelf = p.id === selfId;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs ${
+                          isSelf
+                            ? 'border border-cyan-400/35 bg-cyan-500/10 text-white'
+                            : 'border border-white/10 bg-white/5 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="h-3 w-3 rounded-sm shrink-0"
+                            style={{ backgroundColor: paintHex }}
+                          />
+                          <span className="font-semibold truncate">
+                            {p.name}
+                            {isSelf ? ' (You)' : ''}
+                          </span>
+                          {p.isHost && <Crown className="h-3.5 w-3.5 text-amber-400 shrink-0" />}
+                        </div>
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            p.ready || p.isHost ? 'text-emerald-400' : 'text-slate-400'
+                          }`}
+                        >
+                          {p.isHost ? 'Host' : p.ready ? 'Ready' : 'Waiting'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {isHost ? (
+                  <div className="mt-4 space-y-2.5">
+                    <label className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200 cursor-pointer">
+                      <span>Fill empty slots with AI racers</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(roomState?.fillWithAi)}
+                        onChange={onToggleFillAi}
+                        className="h-4 w-4 accent-cyan-400 cursor-pointer"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={onStartRace}
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 cursor-pointer"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      Start Multiplayer Race
+                    </button>
+                  </div>
+                ) : (
+                  <div className="mt-4 flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={onToggleReady}
+                      className={`flex h-10 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors cursor-pointer ${
+                        meInRoom?.ready
+                          ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                          : 'bg-white/10 text-white hover:bg-white/20'
+                      }`}
+                    >
+                      {meInRoom?.ready ? 'Ready ✓' : 'Mark Ready'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {hud.phase === 'countdown' && (
           <div className="rounded-2xl border border-white/12 bg-[#0a0d14]/84 px-10 py-5 text-center">
             <div className="font-display text-6xl font-bold tracking-tight text-amber-400 tabular-nums">
@@ -269,7 +576,9 @@ export const RaceHud: React.FC<RaceHudProps> = ({
 
         {hud.phase === 'paused' && (
           <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-white/15 bg-[#0a0d14]/92 p-6 text-center">
-            <h2 className="font-display text-2xl font-bold text-white">Race Paused</h2>
+            <h2 className="font-display text-2xl font-bold text-white">
+              {isInRoom ? 'Race In Progress' : 'Race Paused'}
+            </h2>
             <p className="mt-1 text-xs text-slate-400">
               Lap {hud.lap} of {hud.totalLaps} · Position {hud.position}/{hud.totalRacers}
             </p>
@@ -280,22 +589,24 @@ export const RaceHud: React.FC<RaceHudProps> = ({
                 className="flex h-11 items-center justify-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 cursor-pointer"
               >
                 <Play className="h-4 w-4" />
-                Resume Race
+                Resume Driving
               </button>
-              <button
-                type="button"
-                onClick={onRestartRace}
-                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-white/12 bg-white/5 px-4 text-sm font-medium text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
-              >
-                <RotateCcw className="h-4 w-4" />
-                Restart Race
-              </button>
+              {!isInRoom && (
+                <button
+                  type="button"
+                  onClick={onRestartRace}
+                  className="flex h-10 items-center justify-center gap-2 rounded-lg border border-white/12 bg-white/5 px-4 text-sm font-medium text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Restart Race
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onReturnToMenu}
                 className="flex h-10 items-center justify-center rounded-lg px-4 text-sm font-medium text-slate-400 transition-colors hover:text-white cursor-pointer"
               >
-                Back to Starting Grid
+                {isInRoom ? 'Leave Multiplayer Room' : 'Back to Starting Grid'}
               </button>
             </div>
           </div>
@@ -356,20 +667,22 @@ export const RaceHud: React.FC<RaceHudProps> = ({
             </div>
 
             <div className="mt-5 flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onRestartRace}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw className="h-4 w-4" />
-                Race Again
-              </button>
+              {(!isInRoom || isHost) && (
+                <button
+                  type="button"
+                  onClick={onRestartRace}
+                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  {isInRoom ? 'Return to Room Lobby' : 'Race Again'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onReturnToMenu}
                 className="flex h-11 items-center justify-center rounded-lg border border-white/12 bg-white/5 px-4 text-sm font-medium text-slate-200 transition-colors hover:bg-white/10 cursor-pointer whitespace-nowrap"
               >
-                Garage Grid
+                {isInRoom ? 'Leave Room' : 'Garage Grid'}
               </button>
             </div>
           </div>
@@ -416,14 +729,16 @@ export const RaceHud: React.FC<RaceHudProps> = ({
                 ] as { id: TimeOfDay; label: string }[]
               ).map((opt) => {
                 const active = timeOfDay === opt.id;
+                const lockedByHost = isInRoom && !isHost;
                 return (
                   <button
                     key={opt.id}
                     type="button"
+                    disabled={lockedByHost}
                     onClick={() => onSelectTimeOfDay(opt.id)}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active ? 'bg-white text-slate-950' : 'text-slate-300 hover:text-white'
-                    }`}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      lockedByHost ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                    } ${active ? 'bg-white text-slate-950' : 'text-slate-300 hover:text-white'}`}
                   >
                     {opt.label}
                   </button>
@@ -454,14 +769,16 @@ export const RaceHud: React.FC<RaceHudProps> = ({
                 <span>Import .glb</span>
               </button>
 
-              <button
-                type="button"
-                onClick={onStartRace}
-                className="flex h-10 items-center justify-center gap-2 rounded-lg bg-amber-500 px-6 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                Start Race
-              </button>
+              {gameMode === 'solo' && (
+                <button
+                  type="button"
+                  onClick={onStartRace}
+                  className="flex h-10 items-center justify-center gap-2 rounded-lg bg-amber-500 px-6 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Start Race
+                </button>
+              )}
             </div>
           </div>
         </div>

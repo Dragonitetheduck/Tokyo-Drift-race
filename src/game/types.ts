@@ -69,3 +69,66 @@ export interface TouchInputState {
   brake: boolean;
   boost: boolean;
 }
+
+export type GameMode = 'solo' | 'multiplayer';
+
+export type RoomPhase = 'lobby' | 'countdown' | 'racing' | 'finished';
+
+export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+
+export interface RoomPlayerInfo {
+  id: string;
+  name: string;
+  paintId: string;
+  slotIndex: number;
+  ready: boolean;
+  isHost: boolean;
+}
+
+export interface MultiplayerRoomState {
+  code: string;
+  isPublic: boolean;
+  hostId: string;
+  phase: RoomPhase;
+  timeOfDay: TimeOfDay;
+  fillWithAi: boolean;
+  countdownMs: number;
+  raceElapsedMs: number;
+  players: RoomPlayerInfo[];
+}
+
+export interface RacerNetState {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+  speedMs: number;
+  steerAngle: number;
+  isBoosting: boolean;
+  isDrifting: boolean;
+  crashPitch: number;
+  crashRoll: number;
+  crashFlash: number;
+  trackT: number;
+  lap: number;
+  totalProgress: number;
+  finished: boolean;
+  finishTimeMs: number;
+}
+
+export interface RaceSnapshotPacket {
+  serverTime: number;
+  raceElapsedMs: number;
+  players: { id: string; state: RacerNetState }[];
+  aiStates: { id: string; slotIndex: number; state: RacerNetState }[];
+}
+
+export interface RaceImpactPacket {
+  fromId: string;
+  impulseVx: number;
+  impulseVz: number;
+  torqueY: number;
+  impactSpd: number;
+}
